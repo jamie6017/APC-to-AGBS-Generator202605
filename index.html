@@ -1,0 +1,1266 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>料號資料智慧轉換與 Excel 雙導出工具</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- xlsx-js-style (SheetJS with cell styles support) -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.min.js"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&family=Inter:wght@300;400;500;600;700&family=Noto+Sans+TC:wght@300;400;500;700&display=swap');
+    body {
+      font-family: 'Inter', 'Noto Sans TC', sans-serif;
+      background-color: #070913;
+    }
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: #0f1220;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: #272f4e;
+      border-radius: 4px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+      background: #3b4775;
+    }
+    /* 霓虹光暈特效 - 調整為草綠色 */
+    .glow-green {
+      box-shadow: 0 0 15px rgba(122, 193, 66, 0.2);
+    }
+    .glow-amber {
+      box-shadow: 0 0 15px rgba(245, 158, 11, 0.15);
+    }
+    .border-glass {
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    
+    #preview-table th {
+      white-space: nowrap; /* 強制表頭文字不換行，維持格線對齊 */
+    }
+  </style>
+</head>
+<body class="text-slate-200 min-h-screen flex flex-col selection:bg-[#7ac142]/30 selection:text-green-100">
+
+  <!-- 頁首標題欄 -->
+  <header class="bg-[#0b0e17]/90 backdrop-blur-md border-b border-slate-800/80 sticky top-0 z-50">
+    <div class="max-w-7xl mx-auto px-4 py-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row justify-between items-center gap-4">
+      <div class="flex items-center gap-3">
+        <!-- 圖示框線與發光效果改為草綠色 -->
+        <div class="p-2.5 bg-gradient-to-br from-[#7ac142]/20 to-emerald-500/10 rounded-xl border border-[#7ac142]/40 glow-green">
+          <i data-lucide="layers" class="w-8 h-8 text-[#7ac142]"></i>
+        </div>
+        <div>
+          <!-- 標題字體顏色已更改為指定之草綠色 (#7ac142) -->
+          <h1 class="text-xl font-extrabold tracking-tight text-[#7ac142]">
+            Acerpure APC to AGBS 系統所需檔案生成器
+          </h1>
+          <p class="text-slate-400 text-xs mt-0.5 font-medium">202605版本:可編輯價格、供應商，並自動化生成AGBS適用檔案</p>
+        </div>
+      </div>
+      
+      <!-- 狀態指標 -->
+      <div class="flex items-center gap-3">
+        <div class="flex items-center gap-2 text-xs bg-[#111625] px-4 py-2 rounded-xl border border-slate-800 text-slate-300 shadow-inner">
+          <span class="w-2 h-2 rounded-full bg-[#7ac142] inline-block animate-pulse"></span>
+          Jamie提醒你：請確定供應商及價格正確性
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主要操作區 -->
+  <main class="flex-grow max-w-7xl w-full mx-auto px-4 py-8 sm:px-6 lg:px-8 space-y-8">
+    
+    <!-- 預設參數設定區卡片 -->
+    <div class="bg-[#0f1322] rounded-2xl border-glass p-5 grid grid-cols-1 md:grid-cols-3 gap-5 items-start shadow-2xl relative">
+      <!-- 左側彩條裝飾 -->
+      <div class="absolute top-0 left-0 w-1 h-full bg-gradient-to-b from-[#7ac142] to-emerald-600 rounded-l-2xl"></div>
+      <div class="md:col-span-1">
+        <h3 class="text-sm font-bold text-slate-200 flex items-center gap-2">
+          <i data-lucide="sliders" class="w-4 h-4 text-[#7ac142]"></i> 供應商設定
+        </h3>
+        <p class="text-xs text-slate-500 mt-1 leading-normal">快速設定供應商基本屬性值，支援名稱智慧連動與手動覆寫</p>
+      </div>
+      
+      <!-- 供應商名稱下拉選單與手動輸入組合框 -->
+      <div class="relative" id="supplier-combobox-container">
+        <label class="block text-xs font-semibold text-slate-400 mb-1 flex flex-wrap justify-between items-end gap-1">
+          <span>供應商名稱 (Supplier Name)</span>
+          <span class="text-[10px] text-[#7ac142] font-normal shrink-0">下拉選單或手動輸入</span>
+        </label>
+        <div class="relative">
+          <input type="text" id="cfg-supplier-name" value="WAON" class="w-full bg-[#161c32] border border-slate-800 rounded-xl pl-3 pr-8 py-2 text-xs text-slate-200 font-medium focus:outline-none focus:border-[#7ac142] transition-colors" placeholder="請選擇或輸入供應商名稱...">
+          <button type="button" id="btn-supplier-toggle" class="absolute right-0 top-0 bottom-0 px-2.5 flex items-center text-slate-500 hover:text-slate-300 focus:outline-none border-l border-slate-800/80">
+            <i data-lucide="chevron-down" class="w-4 h-4"></i>
+          </button>
+        </div>
+        
+        <!-- 動態生成的下拉選單清單 -->
+        <div id="supplier-dropdown-list" class="hidden absolute left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-[#121629] border border-slate-800 rounded-xl shadow-2xl z-50 custom-scrollbar divide-y divide-slate-900/50">
+          <!-- 透過 JS 動態填入 -->
+        </div>
+      </div>
+
+      <!-- 供應商代碼 (自動與供應商名稱連動) -->
+      <div>
+        <label class="block text-xs font-semibold text-slate-400 mb-1 flex flex-wrap justify-between items-end gap-1">
+          <span>供應商代碼 (Supplier Code)</span>
+          <span class="text-[10px] text-slate-500 font-normal shrink-0">可以手動更改</span>
+        </label>
+        <input type="text" id="cfg-supplier-code" value="60069314-CN1" class="w-full bg-[#161c32] border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 font-mono focus:outline-none focus:border-[#7ac142] transition-colors">
+      </div>
+    </div>
+
+    <!-- 下方主要區塊 -->
+    <div class="flex flex-col gap-8">
+      
+      <!-- 上部：步驟操作面板 -->
+      <div class="w-full space-y-6">
+        
+        <!-- 步驟 1：檔案上傳區 -->
+        <div class="bg-[#0f1322] rounded-2xl shadow-2xl border-glass p-6 transition-all duration-200">
+          <div class="flex items-center gap-2 mb-4">
+            <span class="flex items-center justify-center w-6 h-6 rounded-full bg-green-950 text-[#7ac142] font-bold text-xs border border-[#7ac142]/50">1</span>
+            <h2 class="text-sm font-bold text-slate-200">第一步：上傳原始料號表</h2>
+          </div>
+          
+          <div id="drop-zone" class="border-2 border-dashed border-slate-800 hover:border-[#7ac142]/50 rounded-xl p-8 text-center cursor-pointer bg-[#0b0e17]/50 hover:bg-green-950/10 transition-all group">
+            <input type="file" id="file-input" class="hidden" accept=".csv,.xlsx,.xls">
+            <div class="flex flex-col items-center">
+              <div class="p-3.5 bg-[#141a2e] rounded-xl text-slate-400 group-hover:bg-green-950 group-hover:text-[#7ac142] transition-colors mb-3 border-glass">
+                <i data-lucide="file-up" class="w-8 h-8"></i>
+              </div>
+              <p class="text-sm font-semibold text-slate-300">拖曳APC PN檔案(Local PN Import_Result)至此處</p>
+              <!-- 瀏覽本機檔案文字改成草綠色 (#7ac142) -->
+              <p class="text-xs text-slate-500 mt-1">或點擊「<span class="text-[#7ac142] underline group-hover:text-[#68a637]">瀏覽本機檔案</span>」</p>
+              <p class="text-[10px] text-slate-500 mt-3 bg-[#111625] px-3 py-1 rounded-full border-glass">支援 CSV / XLSX / XLS</p>
+            </div>
+          </div>
+
+          <!-- 已上傳檔案資訊顯示區 (預設隱藏) -->
+          <div id="file-info-box" class="hidden mt-4 p-4 bg-[#141a2e] border border-slate-800 rounded-xl flex items-center justify-between">
+            <div class="flex items-center gap-3 overflow-hidden">
+              <div class="p-2.5 bg-green-950 rounded-lg text-[#7ac142] border border-[#7ac142]/50">
+                <i data-lucide="file-spreadsheet" class="w-5 h-5"></i>
+              </div>
+              <div class="overflow-hidden">
+                <p id="file-name" class="text-xs font-bold text-slate-200 truncate">filename.csv</p>
+                <p id="file-rows" class="text-[10px] text-[#7ac142] font-medium mt-0.5">共計 -- 筆資料</p>
+                <div class="flex flex-col gap-0.5 mt-1.5 pt-1.5 border-t border-slate-800/80">
+                  <p id="file-family-full" class="text-[9px] text-slate-500 truncate">原始家族: --</p>
+                  <p id="file-family-short" class="text-[10px] text-[#7ac142] font-bold truncate">簡化代號: --</p>
+                </div>
+              </div>
+            </div>
+            <button id="clear-file" class="text-slate-500 hover:text-rose-400 p-1.5 hover:bg-rose-950/20 rounded-lg transition-colors border border-transparent hover:border-rose-900/50">
+              <i data-lucide="trash-2" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- 步驟 2：設定與調整價格 -->
+        <div class="bg-[#0f1322] rounded-2xl shadow-2xl border-glass p-6 space-y-4 relative overflow-hidden">
+          <div class="flex items-center gap-2 mb-1">
+            <span class="flex items-center justify-center w-6 h-6 rounded-full bg-green-950 text-[#7ac142] font-bold text-xs border border-[#7ac142]/50">2</span>
+            <h2 class="text-sm font-bold text-slate-200">第二步：設定與調整價格</h2>
+          </div>
+          
+          <!-- 成品預設價格與幣別輸入列 -->
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-400 mb-1">成品單價 (FG Price)</label>
+              <input type="number" id="cfg-price" value="50" step="0.1" class="w-full bg-[#161c32] border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 font-mono focus:outline-none focus:border-[#7ac142] transition-colors">
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-400 mb-1">計價幣別 (Currency)</label>
+              <input type="text" id="cfg-currency" value="USD" class="w-full bg-[#161c32] border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 font-mono focus:outline-none focus:border-[#7ac142] transition-colors">
+            </div>
+          </div>
+
+          <!-- 組件個別設定動態區域 -->
+          <div class="border-t border-slate-800/80 pt-3">
+            <label class="block text-[11px] font-semibold text-slate-400 mb-2 flex items-center justify-between">
+              <span>組件個別價格設定 (Components)</span>
+              <span id="comp-status-tag" class="text-[9px] px-2 py-0.5 rounded bg-slate-900 text-slate-500">等待載入...</span>
+            </label>
+            <div id="components-pricing-container" class="bg-[#0b0e17]/50 rounded-xl p-3 border border-slate-800/80 text-center min-h-[100px] flex items-center justify-center relative overflow-hidden">
+              <!-- 未偵測到/未上傳檔案時的佔位文字 -->
+              <p id="components-pricing-placeholder" class="text-[11px] text-slate-500 leading-relaxed">
+                請先上傳原始檔案。<br>若偵測到 Class 為 Components 類別，此處將自動產生各組件輸入欄。
+              </p>
+              
+              <!-- 動態產生的 Component 單價輸入格 -->
+              <div id="components-pricing-grid" class="hidden w-full flex flex-col gap-2 max-h-48 overflow-y-auto custom-scrollbar text-left p-0.5">
+                <!-- 透過 JS 動態產生橫向 row -->
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 步驟 3：匯出檔案按鈕區 -->
+        <div class="bg-[#0f1322] rounded-2xl shadow-2xl border-glass p-6">
+          <div class="flex items-center gap-2 mb-4">
+            <span class="flex items-center justify-center w-6 h-6 rounded-full bg-green-950 text-[#7ac142] font-bold text-xs border border-[#7ac142]/50">3</span>
+            <h2 class="text-sm font-bold text-slate-200">第三步：點擊匯出轉換檔</h2>
+          </div>
+          
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <!-- A 檔下載區 (Price List) -->
+            <div class="border border-slate-800/80 rounded-xl p-4 bg-[#0f172a]/30 hover:bg-[#0f172a]/70 transition-all relative overflow-hidden group flex flex-col justify-between">
+              <div class="absolute top-0 right-0 w-24 h-24 bg-[#7ac142]/10 blur-2xl rounded-full"></div>
+              <div class="flex items-start gap-3">
+                <div class="p-2.5 bg-[#7ac142]/20 text-[#7ac142] rounded-xl border border-[#7ac142]/30 mt-0.5">
+                  <i data-lucide="calculator" class="w-4 h-4"></i>
+                </div>
+                <div>
+                  <h3 class="text-xs font-bold text-slate-200">A檔：價格表匯入範本 (Price List)</h3>
+                  <p class="text-[11px] text-slate-500 mt-1">日期預設為當日</p>
+                </div>
+              </div>
+              <button id="btn-export-a" disabled class="mt-4 w-full py-2.5 px-4 bg-slate-800 text-slate-500 font-semibold text-xs rounded-xl flex items-center justify-center gap-2 cursor-not-allowed transition-all">
+                <i data-lucide="download" class="w-4 h-4"></i>
+                下載 A檔 (請先上傳檔案)
+              </button>
+            </div>
+
+            <!-- B 檔下載區 (Supplier PN Master) -->
+            <div class="border border-slate-800/80 rounded-xl p-4 bg-[#0f172a]/30 hover:bg-[#0f172a]/70 transition-all relative overflow-hidden group flex flex-col justify-between">
+              <div class="absolute top-0 right-0 w-24 h-24 bg-blue-500/5 blur-2xl rounded-full"></div>
+              <div class="flex items-start gap-3">
+                <div class="p-2.5 bg-blue-950/80 text-blue-400 rounded-xl border border-blue-900/50 mt-0.5">
+                  <i data-lucide="git-pull-request" class="w-4 h-4"></i>
+                </div>
+                <div>
+                  <h3 class="text-xs font-bold text-slate-200">B檔：供應商料號對照表 (Supplier PN)</h3>
+                  <p class="text-[11px] text-slate-500 mt-1">請確認供應商編碼</p>
+                </div>
+              </div>
+              <button id="btn-export-b" disabled class="mt-4 w-full py-2.5 px-4 bg-slate-800 text-slate-500 font-semibold text-xs rounded-xl flex items-center justify-center gap-2 cursor-not-allowed transition-all">
+                <i data-lucide="download" class="w-4 h-4"></i>
+                下載 B檔 (請先上傳檔案)
+              </button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- 下部：資料轉換動態預覽 -->
+      <div class="w-full">
+        
+        <!-- 動態預覽卡型 -->
+        <div class="bg-[#0f1322] rounded-2xl shadow-xl border-glass p-6 flex flex-col h-[680px]">
+          
+          <!-- 分頁控制與標題 -->
+          <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shrink-0 mb-4 border-b border-slate-800/80 pb-4">
+            <div>
+              <h2 class="text-base font-bold text-slate-200 flex items-center gap-2">
+                <i data-lucide="eye" class="w-4 h-4 text-[#7ac142]"></i>
+                資料轉換動態預覽
+              </h2>
+              <p class="text-[11px] text-slate-500 mt-0.5">切換不同分頁，可在下載前即時檢視 A、B 兩檔內容</p>
+            </div>
+            
+            <div class="flex bg-[#070913] p-1 rounded-lg border border-slate-800/80">
+              <button id="tab-raw" class="px-3 py-1.5 text-xs font-medium rounded-md transition-all bg-slate-800 text-[#7ac142]" onclick="switchTab('raw')">
+                1. 原始料號表
+              </button>
+              <button id="tab-a" class="px-3 py-1.5 text-xs font-medium rounded-md transition-all text-slate-400 hover:text-slate-200" onclick="switchTab('a')">
+                2. 預覽 A檔 (Price List)
+              </button>
+              <button id="tab-b" class="px-3 py-1.5 text-xs font-medium rounded-md transition-all text-slate-400 hover:text-slate-200" onclick="switchTab('b')">
+                3. 預覽 B檔 (Supplier PN)
+              </button>
+            </div>
+          </div>
+
+          <!-- 預覽表格容器 -->
+          <div class="flex-grow overflow-auto border border-slate-800/80 rounded-xl bg-[#070a14] custom-scrollbar" id="preview-container">
+            <!-- 預設空白提示狀態 -->
+            <div class="h-full flex flex-col items-center justify-center text-slate-500 p-8 text-center" id="empty-preview">
+              <div class="p-4 bg-[#111526] rounded-2xl border border-slate-800/60 mb-4 shadow-inner">
+                <i data-lucide="file-spreadsheet" class="w-12 h-12 text-slate-600"></i>
+              </div>
+              <p class="text-sm font-bold text-slate-400">請先在上方拖入您的原始料號 CSV/XLSX 檔案</p>
+              <p class="text-xs text-slate-600 mt-2 max-w-sm mx-auto leading-relaxed">
+                系統將會自動讀取、解析，並即時轉換成符合雙範本格式。您可以在此處直接預覽欄位。
+              </p>
+            </div>
+            
+            <!-- 動態資料表格 -->
+            <table class="hidden w-full min-w-[1400px] divide-y divide-slate-800/80 text-xs text-left" id="preview-table">
+              <thead class="bg-[#0b0f1a] sticky top-0 z-10" id="table-head">
+                <!-- 動態表頭 -->
+              </thead>
+              <tbody class="divide-y divide-slate-800/60 bg-[#070a14]" id="table-body">
+                <!-- 動態行 -->
+              </tbody>
+            </table>
+          </div>
+
+          <!-- 底部預覽狀態指標 -->
+          <div class="mt-4 pt-3 border-t border-slate-800/80 shrink-0 flex justify-between items-center text-[10px] text-slate-500 font-mono">
+            <span id="preview-total-status">狀態：等待檔案載入...</span>
+            <span class="flex items-center gap-1.5">
+              <span class="w-1.5 h-1.5 rounded-full bg-[#7ac142] inline-block animate-pulse"></span>
+              本頁僅顯示前 100 筆預覽，匯出時將下載完整數據。
+            </span>
+          </div>
+        </div>
+
+        <!-- 系統彈出訊息通知 -->
+        <div id="status-toast" class="hidden p-4 rounded-xl flex items-start gap-3 border transition-all duration-300 mt-4">
+          <i id="status-icon" class="w-5 h-5 shrink-0 mt-0.5"></i>
+          <div>
+            <h4 id="status-title" class="text-xs font-bold">訊息通知</h4>
+            <p id="status-desc" class="text-[11px] mt-0.5"></p>
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+  </main>
+
+  <!-- 頁尾 -->
+  <footer class="bg-[#0b0e17] border-t border-slate-900 py-6 mt-12 shrink-0">
+    <div class="max-w-7xl mx-auto px-4 text-center text-xs text-slate-600">
+      <p>以上功能由Jamie獨家贊助撥出</p>
+    </div>
+  </footer>
+
+  <script>
+    // 初始化 Lucide 圖示
+    lucide.createIcons();
+
+    // 應用程式狀態管理
+    let uploadedData = null;
+    let fileHeaders = [];
+    let currentActiveTab = 'raw'; // 'raw', 'a', 'b'
+    
+    // 組件個別金額對照表 { "Part Description": price }
+    let componentPrices = {};
+
+    // 完整的供應商資訊資料庫映射表 (依規格擴充)
+    const supplierList = [
+      { code: "60073679-CN1", name: "OLANSI" },
+      { code: "60070569-TW1", name: "宏昕" },
+      { code: "60079611-CN1", name: "YUELI" },
+      { code: "60076749-TW1", name: "威力" },
+      { code: "V0000010-CN1", name: "SKYWORTH" },
+      { code: "V0000090-CN1", name: "WELLY" },
+      { code: "V0000005-CN1", name: "美的" },
+      { code: "60069314-CN1", name: "WAON" },
+      { code: "60080461-CN1", name: "GOLDLABO" },
+      { code: "V0000006-CN1", name: "Kerong" },
+      { code: "V0000078-HK1", name: "VACS" },
+      { code: "60073680-CN1", name: "PROVAC" },
+      { code: "54575158-TW1", name: "杰威" },
+      { code: "60074626-TW1", name: "溢泰" },
+      { code: "V0000004-CN1", name: "MONA" },
+      { code: "V0000008-VG1", name: "UNI" },
+      { code: "V0000141-HK1", name: "超月盛" },
+      { code: "V0000098-TW1", name: "GUANO" },
+      { code: "V0000009-HK1", name: "TCL" },
+      { code: "V0000140-SG1", name: "AUX" }
+    ];
+
+    // DOM 元素配置項目
+    const cfgSupplierCode = document.getElementById('cfg-supplier-code');
+    const cfgSupplierName = document.getElementById('cfg-supplier-name');
+    const cfgPrice = document.getElementById('cfg-price');
+    const cfgCurrency = document.getElementById('cfg-currency');
+
+    // 下拉選單元素
+    const btnSupplierToggle = document.getElementById('btn-supplier-toggle');
+    const supplierDropdownList = document.getElementById('supplier-dropdown-list');
+    const supplierContainer = document.getElementById('supplier-combobox-container');
+
+    // 拖曳上傳控制項目
+    const dropZone = document.getElementById('drop-zone');
+    const fileInput = document.getElementById('file-input');
+    const fileInfoBox = document.getElementById('file-info-box');
+    const fileNameEl = document.getElementById('file-name');
+    const fileRowsEl = document.getElementById('file-rows');
+    const fileFamilyFullEl = document.getElementById('file-family-full');
+    const fileFamilyShortEl = document.getElementById('file-family-short');
+    const clearFileBtn = document.getElementById('clear-file');
+    
+    // 預覽表格項目
+    const previewContainer = document.getElementById('preview-container');
+    const emptyPreview = document.getElementById('empty-preview');
+    const previewTable = document.getElementById('preview-table');
+    const tableHead = document.getElementById('table-head');
+    const tableBody = document.getElementById('table-body');
+    const previewTotalStatus = document.getElementById('preview-total-status');
+
+    // 下載按鈕項目
+    const btnExportA = document.getElementById('btn-export-a');
+    const btnExportB = document.getElementById('btn-export-b');
+
+    // Toast 通知元件
+    const statusToast = document.getElementById('status-toast');
+    const statusIcon = document.getElementById('status-icon');
+    const statusTitle = document.getElementById('status-title');
+    const statusDesc = document.getElementById('status-desc');
+
+    // 高規格模版配色色碼對照
+    const COLORS = {
+      MANDATORY: "FCE4D6",      // 必填欄位
+      NON_MANDATORY: "D9E1F2",  // 非必填欄位
+      REFERENCE: "E2EFDA",      // 參考唯讀欄位
+      MANDATORY_IF: "FFF2CC"    // 條件必填欄位
+    };
+
+    function initSupplierDropdown() {
+      populateSupplierList(supplierList);
+
+      // 展開/隱藏清單
+      btnSupplierToggle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        supplierDropdownList.classList.toggle('hidden');
+      });
+
+      // 輸入框獲得焦點時自動引導
+      cfgSupplierName.addEventListener('focus', () => {
+        populateSupplierList(supplierList); 
+        supplierDropdownList.classList.remove('hidden');
+      });
+
+      // 智慧模糊篩選
+      cfgSupplierName.addEventListener('input', (e) => {
+        const query = e.target.value.toLowerCase().trim();
+        const filtered = supplierList.filter(s => 
+          s.name.toLowerCase().includes(query) || 
+          s.code.toLowerCase().includes(query)
+        );
+        populateSupplierList(filtered);
+        supplierDropdownList.classList.remove('hidden');
+        
+        if (uploadedData && (currentActiveTab === 'a' || currentActiveTab === 'b')) {
+          renderPreview();
+        }
+      });
+
+      // 手動輸入後，失去焦點時自動比對與代碼連動
+      cfgSupplierName.addEventListener('blur', () => {
+        setTimeout(() => {
+          const val = cfgSupplierName.value.trim();
+          const match = supplierList.find(s => s.name.toLowerCase() === val.toLowerCase());
+          if (match) {
+            cfgSupplierName.value = match.name;
+            cfgSupplierCode.value = match.code;
+            if (uploadedData) renderPreview();
+          }
+        }, 150);
+      });
+
+      // 點擊空白處自動關閉下拉單
+      document.addEventListener('click', (e) => {
+        if (!supplierContainer.contains(e.target)) {
+          supplierDropdownList.classList.add('hidden');
+        }
+      });
+    }
+
+    function populateSupplierList(items) {
+      supplierDropdownList.innerHTML = '';
+      if (items.length === 0) {
+        const emptyItem = document.createElement('div');
+        emptyItem.className = "px-4 py-3 text-xs text-slate-500 italic";
+        emptyItem.textContent = "未找到符合的供應商，可直接手動輸入";
+        supplierDropdownList.appendChild(emptyItem);
+        return;
+      }
+
+      items.forEach(s => {
+        const option = document.createElement('button');
+        option.type = "button";
+        option.className = "w-full text-left px-4 py-2 text-xs hover:bg-slate-800 flex justify-between items-center transition-colors group focus:outline-none";
+        
+        const nameSpan = document.createElement('span');
+        nameSpan.className = "text-slate-200 group-hover:text-[#7ac142] font-semibold";
+        nameSpan.textContent = s.name;
+
+        const codeSpan = document.createElement('span');
+        codeSpan.className = "font-mono text-slate-500 group-hover:text-slate-300 text-[10px]";
+        codeSpan.textContent = s.code;
+
+        option.appendChild(nameSpan);
+        option.appendChild(codeSpan);
+
+        option.addEventListener('click', (e) => {
+          e.preventDefault();
+          cfgSupplierName.value = s.name;
+          cfgSupplierCode.value = s.code;
+          supplierDropdownList.classList.add('hidden');
+          
+          showToast('success', '已連動供應商', `載入名稱: ${s.name} | 代碼: ${s.code}`);
+
+          if (uploadedData) {
+            renderPreview();
+          }
+        });
+
+        supplierDropdownList.appendChild(option);
+      });
+    }
+
+    initSupplierDropdown();
+
+    cfgSupplierCode.addEventListener('input', () => {
+      if (uploadedData && (currentActiveTab === 'a' || currentActiveTab === 'b')) {
+        renderPreview();
+      }
+    });
+
+    function getFormattedDate() {
+      const today = new Date();
+      const mm = String(today.getMonth() + 1).padStart(2, '0');
+      const dd = String(today.getDate()).padStart(2, '0');
+      const yyyy = today.getFullYear();
+      return `${mm}/${dd}/${yyyy}`;
+    }
+
+    function getProjectFamily() {
+      if (!uploadedData || uploadedData.length === 0) return "Dishwasher_KT1_KV555-40W";
+      const firstRow = uploadedData[0];
+      const key = Object.keys(firstRow).find(k => k.toLowerCase().replace(/\s/g, '') === 'productfamily');
+      return (key && firstRow[key]) ? String(firstRow[key]).trim() : "Dishwasher_KT1_KV555-40W";
+    }
+
+    function getProjectFamilyShort() {
+      const fullFamily = getProjectFamily();
+      if (!fullFamily) return "KT1";
+      const parts = fullFamily.split('_');
+      if (parts.length >= 3) {
+        return parts[1];
+      } else if (parts.length === 2) {
+        return parts[1];
+      }
+      return fullFamily;
+    }
+
+    function showToast(type, title, desc) {
+      statusToast.className = "p-4 rounded-xl flex items-start gap-3 transition-all duration-300 mt-4 ";
+      if (type === 'success') {
+        statusToast.classList.add('bg-[#7ac142]/20', 'border-[#7ac142]/40', 'text-[#7ac142]');
+        statusIcon.setAttribute('data-lucide', 'check-circle-2');
+        statusIcon.className = "w-5 h-5 shrink-0 mt-0.5 text-[#7ac142]";
+      } else if (type === 'error') {
+        statusToast.classList.add('bg-rose-950/40', 'border-rose-800/60', 'text-rose-300');
+        statusIcon.setAttribute('data-lucide', 'alert-triangle');
+        statusIcon.className = "w-5 h-5 shrink-0 mt-0.5 text-rose-400";
+      } else {
+        // 預設/普通通知也改用草綠色風格包覆
+        statusToast.classList.add('bg-[#7ac142]/10', 'border-[#7ac142]/30', 'text-slate-300');
+        statusIcon.setAttribute('data-lucide', 'info');
+        statusIcon.className = "w-5 h-5 shrink-0 mt-0.5 text-[#7ac142]";
+      }
+      statusTitle.textContent = title;
+      statusDesc.textContent = desc;
+      statusToast.classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    [cfgPrice, cfgCurrency].forEach(elem => {
+      elem.addEventListener('input', () => {
+        if (elem === cfgCurrency) {
+          const currLabels = document.querySelectorAll('[id^="lbl-curr-"]');
+          currLabels.forEach(lbl => {
+            lbl.textContent = cfgCurrency.value;
+          });
+        }
+        if (uploadedData && (currentActiveTab === 'a' || currentActiveTab === 'b')) {
+          renderPreview();
+        }
+      });
+    });
+
+    ['dragenter', 'dragover'].forEach(eventName => {
+      dropZone.addEventListener(eventName, (e) => {
+        e.preventDefault();
+        dropZone.classList.add('border-[#7ac142]', 'bg-green-950/10');
+      }, false);
+    });
+
+    ['dragleave', 'drop'].forEach(eventName => {
+      dropZone.addEventListener(eventName, (e) => {
+        e.preventDefault();
+        dropZone.classList.remove('border-[#7ac142]', 'bg-green-950/10');
+      }, false);
+    });
+
+    dropZone.addEventListener('drop', (e) => {
+      const dt = e.dataTransfer;
+      const files = dt.files;
+      if (files.length) handleFile(files[0]);
+    });
+
+    dropZone.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', (e) => {
+      if (e.target.files.length) handleFile(e.target.files[0]);
+    });
+
+    clearFileBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      resetApp();
+    });
+
+    function resetApp() {
+      uploadedData = null;
+      fileHeaders = [];
+      componentPrices = {};
+      fileInput.value = '';
+      currentActiveTab = 'raw';
+      
+      fileInfoBox.classList.add('hidden');
+      dropZone.classList.remove('hidden');
+      
+      updateComponentsPricingUI();
+      
+      emptyPreview.classList.remove('hidden');
+      previewTable.classList.add('hidden');
+      previewTotalStatus.textContent = "狀態：等待檔案載入...";
+
+      updateTabsUI();
+
+      btnExportA.disabled = true;
+      btnExportA.innerHTML = `<i data-lucide="download" class="w-4 h-4"></i> 下載 A檔 (請先上傳檔案)`;
+      btnExportA.className = "mt-4 w-full py-2.5 px-4 bg-slate-800 text-slate-500 font-semibold text-xs rounded-xl flex items-center justify-center gap-2 cursor-not-allowed transition-all";
+      btnExportB.disabled = true;
+      btnExportB.innerHTML = `<i data-lucide="download" class="w-4 h-4"></i> 下載 B檔 (請先上傳檔案)`;
+      btnExportB.className = "mt-4 w-full py-2.5 px-4 bg-slate-800 text-slate-500 font-semibold text-xs rounded-xl flex items-center justify-center gap-2 cursor-not-allowed transition-all";
+      
+      statusToast.classList.add('hidden');
+    }
+
+    function handleFile(file) {
+      const reader = new FileReader();
+      showToast('info', '正在本地端安全讀取中...', `系統正在解析 ${file.name}`);
+      
+      reader.onload = function(e) {
+        try {
+          const data = new Uint8Array(e.target.result);
+          const workbook = XLSX.read(data, {type: 'array'});
+          
+          const firstSheetName = workbook.SheetNames[0];
+          const worksheet = workbook.Sheets[firstSheetName];
+          
+          const jsonData = XLSX.utils.sheet_to_json(worksheet, {defval: ""});
+          
+          if (jsonData.length === 0) {
+            throw new Error("此檔案中未偵測到任何有效的表格行數。");
+          }
+
+          uploadedData = jsonData;
+          fileHeaders = Object.keys(jsonData[0]);
+
+          fileNameEl.textContent = file.name;
+          fileRowsEl.textContent = `成功解析：共 ${jsonData.length} 筆資料`;
+          
+          const fullFam = getProjectFamily();
+          const shortFam = getProjectFamilyShort();
+          fileFamilyFullEl.textContent = `Family name: ${fullFam}`;
+          fileFamilyShortEl.textContent = `專案名稱: ${shortFam}`;
+          
+          fileInfoBox.classList.remove('hidden');
+          dropZone.classList.add('hidden');
+
+          currentActiveTab = 'raw';
+          updateTabsUI();
+          
+          updateComponentsPricingUI();
+          renderPreview();
+
+          btnExportA.innerHTML = `<i data-lucide="download" class="w-4 h-4"></i> 下載 A檔 (${shortFam})`;
+          btnExportB.innerHTML = `<i data-lucide="download" class="w-4 h-4"></i> 下載 B檔 (${shortFam})`;
+
+          btnExportA.disabled = false;
+          btnExportA.className = "mt-4 w-full h-full py-3 px-4 bg-[#7ac142] hover:bg-[#68a637] text-white font-bold text-sm rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-all shadow-lg shadow-[#7ac142]/30 active:scale-[0.98]";
+          
+          btnExportB.disabled = false;
+          btnExportB.className = "mt-4 w-full h-full py-3 px-4 bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white font-bold text-sm rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-all shadow-lg shadow-blue-950/50 active:scale-[0.98]";
+
+          showToast('success', '讀取與對照成功！', `成功轉換。您現在可以直接下載 A 與 B 兩個成果 Excel 檔案，檔名已自動匹配 "${shortFam}"。`);
+        } catch (error) {
+          console.error(error);
+          showToast('error', '讀取失敗', `不合法的 CSV/Excel 或資料格式出錯：${error.message}`);
+          resetApp();
+        }
+      };
+
+      reader.readAsArrayBuffer(file);
+    }
+
+    function switchTab(tabName) {
+      if (!uploadedData) {
+        showToast('error', '尚未上傳檔案', '請先上傳原始資料以切換籤頁。');
+        return;
+      }
+      currentActiveTab = tabName;
+      updateTabsUI();
+      renderPreview();
+    }
+
+    function updateTabsUI() {
+      const btnRaw = document.getElementById('tab-raw');
+      const btnA = document.getElementById('tab-a');
+      const btnB = document.getElementById('tab-b');
+
+      [btnRaw, btnA, btnB].forEach(b => {
+        b.className = "px-3 py-1.5 text-xs font-medium rounded-md transition-all text-slate-400 hover:text-slate-200";
+      });
+
+      if (currentActiveTab === 'raw') {
+        btnRaw.className = "px-3 py-1.5 text-xs font-medium rounded-md transition-all bg-slate-800 text-[#7ac142] border border-slate-700/50";
+      } else if (currentActiveTab === 'a') {
+        btnA.className = "px-3 py-1.5 text-xs font-medium rounded-md transition-all bg-[#7ac142]/20 text-[#7ac142] border border-[#7ac142]/30";
+      } else if (currentActiveTab === 'b') {
+        btnB.className = "px-3 py-1.5 text-xs font-medium rounded-md transition-all bg-blue-950/80 text-blue-400 border border-blue-900/50";
+      }
+    }
+
+    function getRowDesc(item) {
+      return String(item["Part Description(Local)"] || item["Part Description"] || "").trim();
+    }
+
+    function getRowClass(item) {
+      const key = Object.keys(item).find(k => k.toLowerCase().replace(/\s/g, '') === 'class');
+      return key ? String(item[key]).trim() : "";
+    }
+
+    function isDOA(desc) {
+      return desc.toLowerCase().includes("doa");
+    }
+
+    function getRowPrice(item) {
+      const desc = getRowDesc(item);
+      if (isDOA(desc)) {
+        return 0;
+      }
+
+      const cls = getRowClass(item);
+      const clsLower = cls.toLowerCase();
+
+      if (clsLower === "finished goods") {
+        return parseFloat(cfgPrice.value) || 0;
+      }
+      
+      if (clsLower === "components") {
+        return componentPrices[desc] !== undefined ? componentPrices[desc] : 1.2;
+      }
+
+      return parseFloat(cfgPrice.value) || 0;
+    }
+
+    function updateComponentsPricingUI() {
+      const placeholder = document.getElementById('components-pricing-placeholder');
+      const grid = document.getElementById('components-pricing-grid');
+      const statusTag = document.getElementById('comp-status-tag');
+      
+      grid.innerHTML = '';
+      
+      if (!uploadedData) {
+        placeholder.classList.remove('hidden');
+        grid.classList.add('hidden');
+        statusTag.textContent = "等待載入...";
+        statusTag.className = "text-[9px] px-2 py-0.5 rounded bg-slate-900 text-slate-500";
+        return;
+      }
+
+      const uniqueComponents = new Set();
+      uploadedData.forEach(item => {
+        const desc = getRowDesc(item);
+        const cls = getRowClass(item);
+        if (cls.toLowerCase() === 'components' && !isDOA(desc)) {
+          uniqueComponents.add(desc);
+        }
+      });
+
+      if (uniqueComponents.size === 0) {
+        placeholder.classList.remove('hidden');
+        placeholder.innerHTML = "此檔案不含 Components 類別料號。<br>單價已統一套用成品預設值。";
+        grid.classList.add('hidden');
+        statusTag.textContent = "無組件料號";
+        statusTag.className = "text-[9px] px-2 py-0.5 rounded bg-slate-900 text-slate-500";
+        return;
+      }
+
+      placeholder.classList.add('hidden');
+      grid.classList.remove('hidden');
+      statusTag.textContent = `偵測到 ${uniqueComponents.size} 個有價CP`;
+      statusTag.className = "text-[9px] px-2 py-0.5 rounded bg-amber-950 text-amber-400 font-bold border border-amber-800/50";
+
+      uniqueComponents.forEach(desc => {
+        if (componentPrices[desc] === undefined) {
+          componentPrices[desc] = parseFloat(cfgPrice.value) || 1.2;
+        }
+
+        const itemBox = document.createElement('div');
+        itemBox.className = "bg-[#141a2e]/60 border border-slate-800/80 rounded-xl p-3 flex flex-row items-center justify-between gap-4 hover:border-amber-500/20 transition-all shadow-inner w-full";
+
+        const labelText = document.createElement('div');
+        labelText.className = "text-[11px] text-slate-300 font-medium truncate flex-grow pr-2";
+        labelText.textContent = desc;
+        labelText.title = desc;
+
+        const inputGroup = document.createElement('div');
+        inputGroup.className = "flex items-center gap-2 shrink-0 w-32";
+
+        const inputEl = document.createElement('input');
+        inputEl.type = "number";
+        inputEl.step = "0.1";
+        inputEl.value = componentPrices[desc];
+        inputEl.className = "w-full bg-[#1c233a] border border-slate-700/50 rounded-lg px-2.5 py-1 text-[11px] text-amber-300 font-mono text-right focus:outline-none focus:border-amber-500 transition-colors";
+        
+        inputEl.addEventListener('input', (e) => {
+          const val = parseFloat(e.target.value);
+          componentPrices[desc] = isNaN(val) ? 0 : val;
+          if (uploadedData && (currentActiveTab === 'a' || currentActiveTab === 'b')) {
+            renderPreview();
+          }
+        });
+
+        const currSpan = document.createElement('span');
+        currSpan.id = `lbl-curr-${btoa(encodeURIComponent(desc)).substring(0, 15)}`;
+        currSpan.className = "text-[9px] text-slate-500 font-mono shrink-0";
+        currSpan.textContent = cfgCurrency.value;
+
+        inputGroup.appendChild(inputEl);
+        inputGroup.appendChild(currSpan);
+
+        itemBox.appendChild(labelText);
+        itemBox.appendChild(inputGroup);
+        grid.appendChild(itemBox);
+      });
+
+      lucide.createIcons();
+    }
+
+    function getTransformedDataA() {
+      const defaultSupplier = cfgSupplierCode.value || "60069314-CN1";
+      const defaultCurrency = cfgCurrency.value || "USD";
+      const customDateStr = getFormattedDate(); 
+
+      return uploadedData.map(item => {
+        return {
+          "Price List": "AH Price List-AGI", 
+          "Part Number": item["PN"] || "",
+          "Local PN Description": getRowDesc(item),
+          "Minimum Qty": item["MOQ"] || "1",
+          "Supplier": defaultSupplier,
+          "Price": getRowPrice(item), 
+          "Currency": defaultCurrency,
+          "Effective From": customDateStr,
+          "Effective To": "",
+          "Status": "Active",
+          "Product Line": "", 
+          "BU": "",           
+          "Brand": "",        
+          "Item Type": ""     
+        };
+      });
+    }
+
+    function getTransformedDataB() {
+      const defaultSupplierCode = cfgSupplierCode.value || "60069314-CN1";
+      const defaultSupplierName = cfgSupplierName.value || "WAON";
+
+      return uploadedData.map(item => {
+        return {
+          "Legal Entity": "API",
+          "Acer Part Number": item["PN"] || "",
+          "Acer Part Description (For reference only)": getRowDesc(item),
+          "Supplier Code": defaultSupplierCode,
+          "Supplier Name (For reference only)": defaultSupplierName,
+          "Supplier Part Number": item["PN"] || "",
+          "Supplier Part Description": "" 
+        };
+      });
+    }
+
+    function renderPreview() {
+      if (!uploadedData) return;
+
+      tableHead.innerHTML = '';
+      tableBody.innerHTML = '';
+
+      let renderData = [];
+      let activeHeaders = [];
+      let headerColorsMap = {};
+
+      if (currentActiveTab === 'raw') {
+        renderData = uploadedData.slice(0, 100);
+        activeHeaders = fileHeaders.slice(0, 6);
+        previewTotalStatus.textContent = `預覽模式：原始料號清單（顯示前 100 筆，總計 ${uploadedData.length} 筆）`;
+      } else if (currentActiveTab === 'a') {
+        renderData = getTransformedDataA().slice(0, 100);
+        activeHeaders = [
+          "Price List", "Part Number", "Local PN Description", "Minimum Qty", "Supplier", 
+          "Price", "Currency", "Effective From", "Effective To", "Status", 
+          "Product Line", "BU", "Brand", "Item Type"
+        ];
+        
+        headerColorsMap = {
+          "Price List": COLORS.MANDATORY,
+          "Part Number": COLORS.MANDATORY,
+          "Local PN Description": COLORS.REFERENCE,
+          "Minimum Qty": COLORS.MANDATORY,
+          "Supplier": COLORS.MANDATORY,
+          "Price": COLORS.MANDATORY,
+          "Currency": COLORS.MANDATORY,
+          "Effective From": COLORS.MANDATORY,
+          "Effective To": COLORS.NON_MANDATORY,
+          "Status": COLORS.MANDATORY,
+          "Product Line": COLORS.NON_MANDATORY,
+          "BU": COLORS.NON_MANDATORY,
+          "Brand": COLORS.NON_MANDATORY,
+          "Item Type": COLORS.NON_MANDATORY
+        };
+        previewTotalStatus.textContent = `預覽模式：A檔 [Price List]（自動套用範本配色，總計 ${uploadedData.length} 筆）`;
+      } else if (currentActiveTab === 'b') {
+        renderData = getTransformedDataB().slice(0, 100);
+        activeHeaders = [
+          "Legal Entity", "Acer Part Number", "Acer Part Description (For reference only)", 
+          "Supplier Code", "Supplier Name (For reference only)", "Supplier Part Number", "Supplier Part Description"
+        ];
+        
+        headerColorsMap = {
+          "Legal Entity": COLORS.MANDATORY,
+          "Acer Part Number": COLORS.MANDATORY,
+          "Acer Part Description (For reference only)": COLORS.REFERENCE,
+          "Supplier Code": COLORS.MANDATORY,
+          "Supplier Name (For reference only)": COLORS.REFERENCE,
+          "Supplier Part Number": COLORS.MANDATORY_IF,
+          "Supplier Part Description": COLORS.NON_MANDATORY
+        };
+        previewTotalStatus.textContent = `預覽模式：B檔 [Supplier PN Master]（自動套用範本配色，總計 ${uploadedData.length} 筆）`;
+      }
+
+      const trHead = document.createElement('tr');
+      activeHeaders.forEach(header => {
+        const th = document.createElement('th');
+        th.className = "px-4 py-3 font-semibold border-b border-slate-800 tracking-wider text-[11px] uppercase transition-colors";
+        
+        if (currentActiveTab !== 'raw' && headerColorsMap[header]) {
+          th.style.backgroundColor = `#${headerColorsMap[header]}`;
+          th.style.color = "#070a14";
+        } else {
+          th.className += " bg-slate-900 text-slate-300";
+        }
+        
+        th.textContent = header;
+        trHead.appendChild(th);
+      });
+      if (currentActiveTab === 'raw' && fileHeaders.length > 6) {
+        const thMore = document.createElement('th');
+        thMore.className = "px-4 py-3 font-semibold text-slate-500 border-b border-slate-800 bg-slate-900 italic text-[11px]";
+        thMore.textContent = `(+${fileHeaders.length - 6} 更多原始欄位)`;
+        trHead.appendChild(thMore);
+      }
+      tableHead.appendChild(trHead);
+
+      renderData.forEach((row, rIndex) => {
+        const trRow = document.createElement('tr');
+        trRow.className = rIndex % 2 === 0 ? "bg-[#0b0f19]/20 hover:bg-slate-800/40 transition-colors" : "bg-[#111625]/20 hover:bg-slate-800/40 transition-colors";
+        
+        activeHeaders.forEach(header => {
+          const td = document.createElement('td');
+          td.className = "px-4 py-2.5 text-slate-400 border-b border-slate-900/40 truncate max-w-[220px] font-mono text-[11px]";
+          
+          const val = row[header];
+          td.textContent = (val !== undefined && val !== null) ? val : '';
+          
+          if (header === "Part Number" || header === "Acer Part Number" || header === "PN") {
+            td.classList.add('text-[#7ac142]', 'font-semibold');
+          }
+          if (header === "Price") {
+            td.classList.add('font-bold');
+            if (Number(val) === 0) {
+              td.classList.add('text-[#7ac142]'); 
+              td.textContent = "0.00";
+            } else {
+              td.classList.add('text-[#7ac142]');
+              td.textContent = Number(val).toFixed(2);
+            }
+          }
+          if (header === "Minimum Qty") {
+            td.classList.add('text-[#7ac142]');
+          }
+          trRow.appendChild(td);
+        });
+
+        if (currentActiveTab === 'raw' && fileHeaders.length > 6) {
+          const tdMore = document.createElement('td');
+          tdMore.className = "px-4 py-2.5 text-slate-600 border-b border-slate-900/40 italic text-[10px]";
+          tdMore.textContent = "...";
+          trRow.appendChild(tdMore);
+        }
+
+        tableBody.appendChild(trRow);
+      });
+
+      emptyPreview.classList.add('hidden');
+      previewTable.classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    // ----------------------------------------------------
+    // EXCEL 高保真樣式生成引擎 (xlsx-js-style)
+    // ----------------------------------------------------
+
+    function createStyledCell(value, bgColorHex, isBold = false, alignment = "left", fontSize = 11, fontColorHex = "000000") {
+      const isNum = (typeof value === 'number');
+      const cellObj = { v: value, t: isNum ? 'n' : 's' };
+
+      const cellStyle = {
+        font: {
+          name: "Calibri",
+          sz: fontSize,
+          bold: isBold,
+          color: { rgb: fontColorHex }
+        },
+        alignment: {
+          horizontal: alignment,
+          vertical: "center",
+          wrapText: true
+        },
+        border: {
+          top: { style: "thin", color: { rgb: "D3D3D3" } },
+          bottom: { style: "thin", color: { rgb: "D3D3D3" } },
+          left: { style: "thin", color: { rgb: "D3D3D3" } },
+          right: { style: "thin", color: { rgb: "D3D3D3" } }
+        }
+      };
+
+      if (bgColorHex) {
+        cellStyle.fill = {
+          type: "pattern",
+          patternType: "solid",
+          fgColor: { rgb: bgColorHex }
+        };
+      }
+
+      cellObj.s = cellStyle;
+      return cellObj;
+    }
+
+    function buildStyledSheet(aoa) {
+      const ws = {};
+      const range = { s: { c: 10000000, r: 10000000 }, e: { c: -1, r: -1 } };
+
+      for (let r = 0; r < aoa.length; r++) {
+        for (let c = 0; c < aoa[r].length; c++) {
+          if (range.s.r > r) range.s.r = r;
+          if (range.s.c > c) range.s.c = c;
+          if (range.e.r < r) range.e.r = r;
+          if (range.e.c < c) range.e.c = c;
+
+          const rawCell = aoa[r][c];
+          const cellRef = XLSX.utils.encode_cell({ r: r, c: c });
+
+          if (rawCell && typeof rawCell === 'object' && rawCell.v !== undefined) {
+            ws[cellRef] = rawCell;
+          } else {
+            const val = (rawCell === undefined || rawCell === null) ? "" : rawCell;
+            ws[cellRef] = { v: val, t: (typeof val === 'number') ? 'n' : 's' };
+          }
+        }
+      }
+
+      if (range.s.c < 10000000) {
+        ws['!ref'] = XLSX.utils.encode_range(range);
+      }
+      return ws;
+    }
+
+    btnExportA.addEventListener('click', () => {
+      if (!uploadedData) return;
+
+      try {
+        const dataRowsRaw = getTransformedDataA();
+        const finalAoa = [];
+
+        finalAoa.push(["", "", "", "", "", "", "", "", "", "", "", "", "", ""].map(v => createStyledCell(v, null)));
+
+        const row2 = Array(14).fill("").map(v => createStyledCell(v, null));
+        row2[1] = createStyledCell("POPricingMasterUpload", "FFF2CC", true, "left", 12); 
+        finalAoa.push(row2);
+
+        const row3 = Array(14).fill("").map(v => createStyledCell(v, null));
+        row3[0] = createStyledCell("Mandatory", COLORS.MANDATORY, true, "center");
+        finalAoa.push(row3);
+
+        const row4 = Array(14).fill("").map(v => createStyledCell(v, null));
+        row4[0] = createStyledCell("Non Mandatory", COLORS.NON_MANDATORY, true, "center");
+        finalAoa.push(row4);
+
+        const row5 = Array(14).fill("").map(v => createStyledCell(v, null));
+        row5[0] = createStyledCell("Reference only", COLORS.REFERENCE, true, "center");
+        finalAoa.push(row5);
+
+        finalAoa.push(Array(14).fill("").map(v => createStyledCell(v, null)));
+
+        const headersLayout = [
+          { name: "Price List", color: COLORS.MANDATORY },
+          { name: "Part Number", color: COLORS.MANDATORY },
+          { name: "Local PN Description", color: COLORS.REFERENCE },
+          { name: "Minimum Qty", color: COLORS.MANDATORY },
+          { name: "Supplier", color: COLORS.MANDATORY },
+          { name: "Price", color: COLORS.MANDATORY },
+          { name: "Currency", color: COLORS.MANDATORY },
+          { name: "Effective From", color: COLORS.MANDATORY },
+          { name: "Effective To", color: COLORS.NON_MANDATORY },
+          { name: "Status", color: COLORS.MANDATORY },
+          { name: "Product Line", color: COLORS.NON_MANDATORY },
+          { name: "BU", color: COLORS.NON_MANDATORY },
+          { name: "Brand", color: COLORS.NON_MANDATORY },
+          { name: "Item Type", color: COLORS.NON_MANDATORY }
+        ];
+        
+        const row7 = headersLayout.map(h => createStyledCell(h.name, h.color, true, "center"));
+        finalAoa.push(row7);
+
+        dataRowsRaw.forEach(item => {
+          finalAoa.push([
+            createStyledCell(item["Price List"], null, false, "left"),
+            createStyledCell(item["Part Number"], null, false, "left"),
+            createStyledCell(item["Local PN Description"], null, false, "left"),
+            createStyledCell(Number(item["Minimum Qty"]), null, false, "right"),
+            createStyledCell(item["Supplier"], null, false, "left"),
+            createStyledCell(Number(item["Price"]), null, false, "right"),
+            createStyledCell(item["Currency"], null, false, "center"),
+            createStyledCell(item["Effective From"], null, false, "center"),
+            createStyledCell(item["Effective To"], null, false, "center"),
+            createStyledCell(item["Status"], null, false, "center"),
+            createStyledCell(item["Product Line"], null, false, "left"),
+            createStyledCell(item["BU"], null, false, "left"),
+            createStyledCell(item["Brand"], null, false, "left"),
+            createStyledCell(item["Item Type"], null, false, "left")
+          ]);
+        });
+
+        const ws = buildStyledSheet(finalAoa);
+        
+        ws['!cols'] = [
+          { wch: 22 }, // Price List
+          { wch: 18 }, // Part Number
+          { wch: 45 }, // Local PN Description
+          { wch: 14 }, // Minimum Qty
+          { wch: 18 }, // Supplier
+          { wch: 10 }, // Price
+          { wch: 10 }, // Currency
+          { wch: 16 }, // Effective From
+          { wch: 14 }, // Effective To
+          { wch: 12 }, // Status
+          { wch: 14 }, // Product Line
+          { wch: 10 }, // BU
+          { wch: 12 }, // Brand
+          { wch: 12 }  // Item Type
+        ];
+
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Price List");
+
+        const projectShortName = getProjectFamilyShort();
+        const exportFileName = `DownloadFormatPL_${projectShortName}.xlsx`;
+
+        XLSX.writeFile(wb, exportFileName);
+        showToast('success', 'A檔（價格表）導出成功！', `檔案「${exportFileName}」已被成功產生並套用原始色彩格式。`);
+      } catch (err) {
+        console.error(err);
+        showToast('error', '導出失敗', `處理 A 檔時發生錯誤：${err.message}`);
+      }
+    });
+
+    btnExportB.addEventListener('click', () => {
+      if (!uploadedData) return;
+
+      try {
+        const dataRowsRaw = getTransformedDataB();
+        const finalAoa = [];
+
+        const row1 = Array(7).fill("").map(v => createStyledCell(v, null));
+        row1[0] = createStyledCell("Supplier PN Master Upload", "D9E1F2", true, "left", 12);
+        finalAoa.push(row1);
+
+        const row2 = Array(7).fill("").map(v => createStyledCell(v, null));
+        row2[0] = createStyledCell("Mandatory ", COLORS.MANDATORY, true, "center");
+        finalAoa.push(row2);
+
+        const row3 = Array(7).fill("").map(v => createStyledCell(v, null));
+        row3[0] = createStyledCell("Non Mandatory", COLORS.NON_MANDATORY, true, "center");
+        finalAoa.push(row3);
+
+        const row4 = Array(7).fill("").map(v => createStyledCell(v, null));
+        row4[0] = createStyledCell("Mandatory if..", COLORS.MANDATORY_IF, true, "center");
+        finalAoa.push(row4);
+
+        const row5 = Array(7).fill("").map(v => createStyledCell(v, null));
+        row5[0] = createStyledCell("Read Only' for reference. ", COLORS.REFERENCE, true, "center");
+        finalAoa.push(row5);
+
+        finalAoa.push(Array(7).fill("").map(v => createStyledCell(v, null)));
+
+        const headersLayout = [
+          { name: "Legal Entity", color: COLORS.MANDATORY },
+          { name: "Acer Part Number", color: COLORS.MANDATORY },
+          { name: "Acer Part Description (For reference only)", color: COLORS.REFERENCE },
+          { name: "Supplier Code", color: COLORS.MANDATORY },
+          { name: "Supplier Name (For reference only)", color: COLORS.REFERENCE },
+          { name: "Supplier Part Number", color: COLORS.MANDATORY_IF },
+          { name: "Supplier Part Description", color: COLORS.NON_MANDATORY }
+        ];
+
+        const row7 = headersLayout.map(h => createStyledCell(h.name, h.color, true, "center"));
+        finalAoa.push(row7);
+
+        dataRowsRaw.forEach(item => {
+          finalAoa.push([
+            createStyledCell(item["Legal Entity"], null, false, "center"),
+            createStyledCell(item["Acer Part Number"], null, false, "left"),
+            createStyledCell(item["Acer Part Description (For reference only)"], null, false, "left"),
+            createStyledCell(item["Supplier Code"], null, false, "left"),
+            createStyledCell(item["Supplier Name (For reference only)"], null, false, "left"),
+            createStyledCell(item["Supplier Part Number"], null, false, "left"),
+            createStyledCell(item["Supplier Part Description"], null, false, "left") 
+          ]);
+        });
+
+        const ws = buildStyledSheet(finalAoa);
+        
+        ws['!cols'] = [
+          { wch: 14 }, // Legal Entity
+          { wch: 18 }, // Acer Part Number
+          { wch: 45 }, // Acer Part Description
+          { wch: 18 }, // Supplier Code
+          { wch: 32 }, // Supplier Name
+          { wch: 22 }, // Supplier Part Number
+          { wch: 25 }  // Supplier Part Description
+        ];
+
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Supplier PN Master_upload");
+
+        const projectShortName = getProjectFamilyShort();
+        const exportFileName = `Supplier+Part+Number+Upload_${projectShortName}.xlsx`;
+
+        XLSX.writeFile(wb, exportFileName);
+        showToast('success', 'B檔（供應商料號）導出成功！', `檔案「${exportFileName}」已被成功產生並套用原始色彩格式。`);
+      } catch (err) {
+        console.error(err);
+        showToast('error', '導出失敗', `處理 B 檔時發生錯誤：${err.message}`);
+      }
+    });
+
+  </script>
+</body>
+</html>
